@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AI Backlog Prioritizer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface2: #f0f2f5;
+  --ink: #0d1117;
+  --ink2: #4a5568;
+  --ink3: #8896a5;
+  --border: rgba(13,17,23,0.09);
+  --border2: rgba(13,17,23,0.16);
+  --accent: #1a6b4a;
+  --accent-bg: #eaf5ef;
+  --accent-mid: #2d9e6e;
+  --must: #dc2626; --must-bg: #fef2f2; --must-border: #fecaca;
+  --should: #d97706; --should-bg: #fffbeb; --should-border: #fde68a;
+  --could: #2563eb; --could-bg: #eff6ff; --could-border: #bfdbfe;
+  --wont: #6b7280; --wont-bg: #f9fafb; --wont-border: #e5e7eb;
+  --sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', monospace;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow: 0 1px 3px rgba(0,0,0,0.07), 0 4px 16px rgba(0,0,0,0.05);
+  --shadow-lg: 0 8px 32px rgba(0,0,0,0.1), 0 2px 8px rgba(0,0,0,0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --surface: #161b22; --surface2: #1e2530;
+    --ink: #e6edf3; --ink2: #8b949e; --ink3: #545d68;
+    --border: rgba(230,237,243,0.09); --border2: rgba(230,237,243,0.18);
+    --accent: #3dd68c; --accent-bg: #0d2b1e; --accent-mid: #2ea06a;
+    --must-bg: #2a0f0f; --must-border: #5c1a1a;
+    --should-bg: #2b1d07; --should-border: #5c3d10;
+    --could-bg: #0f1f3d; --could-border: #1d3d7a;
+    --wont-bg: #1a1d22; --wont-border: #2d3139;
+  }
+}
+
+html { font-family: var(--sans); background: var(--bg); color: var(--ink); font-size: 15px; }
+body { min-height: 100vh; }
+
+/* ── Layout ── */
+.app { display: grid; grid-template-rows: auto 1fr; min-height: 100vh; }
+
+header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0 32px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  position: sticky; top: 0; z-index: 10;
+}
+
+.logo {
+  display: flex; align-items: center; gap: 10px;
+  font-weight: 600; font-size: 15px; letter-spacing: -0.02em;
+}
+.logo-icon {
+  width: 28px; height: 28px; border-radius: 7px;
+  background: var(--accent); display: flex; align-items: center; justify-content: center;
+}
+.logo-icon svg { width: 15px; height: 15px; fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.header-right { display: flex; align-items: center; gap: 10px; }
+.ai-badge {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--accent-bg); color: var(--accent);
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em;
+  padding: 5px 10px; border-radius: 20px;
+  font-family: var(--mono);
+}
+.ai-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: blink 2.5s ease infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+.btn-icon {
+  width: 32px; height: 32px; border-radius: 7px; border: 1px solid var(--border2);
+  background: transparent; color: var(--ink2); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.btn-icon:hover { background: var(--surface2); color: var(--ink); }
+.btn-icon svg { width: 15px; height: 15px; }
+
+/* Main layout */
+.main { display: grid; grid-template-columns: 400px 1fr; height: calc(100vh - 60px); overflow: hidden; }
+
+.sidebar {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel { padding: 24px; border-bottom: 1px solid var(--border); }
+.panel:last-child { border-bottom: none; flex: 1; }
+
+.panel-title {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--ink3);
+  margin-bottom: 14px; font-family: var(--mono);
+}
+
+/* Context fields */
+.field { margin-bottom: 12px; }
+.field label { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink2); margin-bottom: 5px; }
+.field input, .field textarea, .field select {
+  width: 100%; padding: 8px 11px;
+  border: 1px solid var(--border2); border-radius: var(--radius);
+  background: var(--surface2); color: var(--ink);
+  font-family: var(--sans); font-size: 13.5px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  resize: none; outline: none;
+}
+.field input:focus, .field textarea:focus, .field select:focus {
+  border-color: var(--accent-mid);
+  box-shadow: 0 0 0 3px rgba(45,158,110,0.12);
+}
+.field textarea { height: 60px; line-height: 1.5; }
+
+/* Framework selector */
+.framework-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.framework-tab {
+  padding: 8px 6px; border-radius: 8px; border: 1px solid var(--border2);
+  background: var(--surface2); cursor: pointer; text-align: center;
+  font-size: 12px; font-weight: 500; color: var(--ink2); transition: all 0.15s;
+  font-family: var(--sans);
+}
+.framework-tab:hover { border-color: var(--accent-mid); color: var(--ink); }
+.framework-tab.active {
+  background: var(--accent-bg); border-color: var(--accent-mid);
+  color: var(--accent); font-weight: 600;
+}
+.framework-tab .tab-label { display: block; font-size: 10px; font-family: var(--mono); opacity: 0.7; margin-top: 2px; }
+
+/* Items section */
+.items-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+
+.item-card {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px 12px;
+  display: flex; align-items: flex-start; gap: 8px;
+  cursor: pointer; transition: border-color 0.15s;
+  position: relative;
+}
+.item-card:hover { border-color: var(--border2); }
+
+.item-drag {
+  color: var(--ink3); cursor: grab; margin-top: 2px; flex-shrink: 0;
+  font-size: 14px; line-height: 1;
+}
+.item-body { flex: 1; min-width: 0; }
+.item-title {
+  font-size: 13px; font-weight: 500; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px;
+}
+.item-desc { font-size: 11.5px; color: var(--ink3); line-height: 1.4; }
+.item-delete {
+  flex-shrink: 0; color: var(--ink3); background: none; border: none; cursor: pointer;
+  font-size: 16px; line-height: 1; padding: 0 2px; opacity: 0;
+  transition: opacity 0.15s; margin-top: -1px;
+}
+.item-card:hover .item-delete { opacity: 1; }
+
+/* Add item form */
+.add-form { background: var(--surface2); border: 1px solid var(--border2); border-radius: var(--radius); padding: 12px; margin-bottom: 14px; }
+.add-form input {
+  width: 100%; background: none; border: none; outline: none;
+  font-family: var(--sans); font-size: 13.5px; color: var(--ink);
+  padding: 0; margin-bottom: 7px; font-weight: 500;
+}
+.add-form input::placeholder { color: var(--ink3); font-weight: 400; }
+.add-form textarea {
+  width: 100%; background: none; border: none; outline: none;
+  font-family: var(--sans); font-size: 12.5px; color: var(--ink2);
+  padding: 0; resize: none; height: 42px; line-height: 1.5;
+}
+.add-form textarea::placeholder { color: var(--ink3); }
+.add-form-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+}
+.char-hint { font-size: 11px; color: var(--ink3); font-family: var(--mono); }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 16px; border-radius: var(--radius); border: none;
+  font-family: var(--sans); font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: all 0.17s; text-decoration: none;
+  white-space: nowrap;
+}
+.btn-sm { padding: 6px 12px; font-size: 12.5px; }
+.btn-ghost { background: var(--surface2); color: var(--ink2); border: 1px solid var(--border2); }
+.btn-ghost:hover { background: var(--bg); color: var(--ink); border-color: var(--border2); }
+.btn-accent { background: var(--accent); color: #fff; }
+.btn-accent:hover { opacity: 0.88; }
+.btn-accent:active { transform: scale(0.98); }
+.btn-add {
+  width: 100%; background: var(--surface2); color: var(--ink3);
+  border: 1.5px dashed var(--border2); padding: 9px;
+  border-radius: var(--radius); font-size: 13px; font-weight: 500;
+  cursor: pointer; text-align: center; transition: all 0.15s; font-family: var(--sans);
+}
+.btn-add:hover { border-color: var(--accent-mid); color: var(--accent); background: var(--accent-bg); }
+
+/* Prioritize button */
+.prioritize-wrap {
+  padding: 16px 24px 24px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  position: sticky; bottom: 0;
+}
+.btn-prioritize {
+  width: 100%; padding: 12px; border-radius: var(--radius-lg);
+  background: var(--accent); color: #fff; border: none;
+  font-family: var(--sans); font-size: 14px; font-weight: 700;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  gap: 8px; transition: all 0.2s; letter-spacing: -0.01em;
+}
+.btn-prioritize:hover:not(:disabled) { opacity: 0.88; transform: translateY(-1px); box-shadow: var(--shadow); }
+.btn-prioritize:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
+.btn-prioritize svg { width: 17px; height: 17px; flex-shrink: 0; }
+
+/* Results panel */
+.results {
+  overflow-y: auto;
+  background: var(--bg);
+  padding: 28px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* Empty state */
+.empty-state {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; text-align: center; padding: 40px;
+}
+.empty-icon {
+  width: 56px; height: 56px; border-radius: 14px;
+  background: var(--surface2); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center; margin-bottom: 16px;
+}
+.empty-icon svg { width: 24px; height: 24px; stroke: var(--ink3); fill: none; stroke-width: 1.5; }
+.empty-state h3 { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+.empty-state p { font-size: 13.5px; color: var(--ink2); line-height: 1.6; max-width: 300px; }
+
+/* Results header */
+.results-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 20px;
+}
+.results-title {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 15px; font-weight: 600;
+}
+.results-count {
+  font-family: var(--mono); font-size: 11px; font-weight: 400;
+  color: var(--ink3); background: var(--surface2);
+  padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);
+}
+.results-actions { display: flex; gap: 8px; }
+
+/* Result cards */
+.result-cards { display: flex; flex-direction: column; gap: 12px; }
+
+.result-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 18px 20px;
+  box-shadow: var(--shadow);
+  animation: slideIn 0.35s ease both;
+  position: relative; overflow: hidden;
+}
+
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.result-card::before {
+  content: '';
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: 3px;
+}
+.result-card.must::before { background: var(--must); }
+.result-card.should::before { background: var(--should); }
+.result-card.could::before { background: var(--could); }
+.result-card.wont::before { background: var(--wont); }
+
+.result-top {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; margin-bottom: 10px;
+}
+.result-left { flex: 1; min-width: 0; }
+.result-rank {
+  font-family: var(--mono); font-size: 11px; color: var(--ink3);
+  margin-bottom: 3px; letter-spacing: 0.05em;
+}
+.result-title {
+  font-size: 15px; font-weight: 600; line-height: 1.3;
+  letter-spacing: -0.01em; margin-bottom: 0;
+}
+
+.result-badges { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+
+.badge {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 500;
+  padding: 4px 9px; border-radius: 6px; letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.badge-must { background: var(--must-bg); color: var(--must); border: 1px solid var(--must-border); }
+.badge-should { background: var(--should-bg); color: var(--should); border: 1px solid var(--should-border); }
+.badge-could { background: var(--could-bg); color: var(--could); border: 1px solid var(--could-border); }
+.badge-wont { background: var(--wont-bg); color: var(--wont); border: 1px solid var(--wont-border); }
+.badge-rice {
+  background: var(--accent-bg); color: var(--accent); border: 1px solid rgba(45,158,110,0.25);
+}
+
+.result-reasoning {
+  font-size: 13px; color: var(--ink2); line-height: 1.65;
+  margin: 0 0 12px;
+}
+
+.result-meta {
+  display: flex; align-items: center; gap: 16px;
+  flex-wrap: wrap;
+}
+
+.meta-item {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 11.5px; color: var(--ink3); font-family: var(--mono);
+}
+.meta-item strong { color: var(--ink2); font-weight: 500; }
+
+.result-risk {
+  background: var(--should-bg); border: 1px solid var(--should-border);
+  border-radius: 7px; padding: 8px 11px;
+  font-size: 12px; color: var(--should); line-height: 1.5;
+  margin-top: 10px; display: flex; align-items: flex-start; gap: 6px;
+}
+.result-risk::before { content: '⚑'; font-size: 11px; margin-top: 1px; flex-shrink: 0; }
+
+/* Skeleton loading */
+.skeleton-cards { display: flex; flex-direction: column; gap: 12px; }
+.skeleton-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 18px 20px;
+  box-shadow: var(--shadow);
+}
+.skel {
+  background: var(--surface2);
+  border-radius: 4px; animation: shimmer 1.6s ease-in-out infinite;
+}
+@keyframes shimmer {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+/* Summary bar */
+.summary-bar {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 10px; margin-bottom: 20px;
+}
+.summary-chip {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 2px; box-shadow: var(--shadow);
+}
+.summary-chip .s-label {
+  font-size: 10px; font-family: var(--mono); letter-spacing: 0.1em;
+  text-transform: uppercase; font-weight: 500;
+}
+.summary-chip .s-count { font-size: 22px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.chip-must .s-label { color: var(--must); } .chip-must .s-count { color: var(--must); }
+.chip-should .s-label { color: var(--should); } .chip-should .s-count { color: var(--should); }
+.chip-could .s-label { color: var(--could); } .chip-could .s-count { color: var(--could); }
+.chip-wont .s-label { color: var(--wont); } .chip-wont .s-count { color: var(--wont); }
+
+/* Loading state in button */
+.spinner {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.3); border-top-color: white;
+  animation: spin 0.7s linear infinite; flex-shrink: 0;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Error toast */
+.error-box {
+  background: #fef2f2; border: 1px solid #fecaca; color: #dc2626;
+  border-radius: var(--radius); padding: 12px 16px;
+  font-size: 13px; line-height: 1.5; margin-bottom: 20px;
+  display: flex; gap: 8px; align-items: flex-start;
+}
+.error-box::before { content: '✕'; font-weight: 700; flex-shrink: 0; }
+
+/* Responsive */
+@media (max-width: 820px) {
+  .main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; }
+  .sidebar { height: auto; overflow-y: visible; }
+  .results { padding: 20px; min-height: 400px; }
+  .prioritize-wrap { position: sticky; bottom: 0; }
+}
+
+/* Tooltip */
+[title] { cursor: help; }
+
+/* RICE row */
+.rice-inputs { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
+.rice-field label { font-size: 10px; color: var(--ink3); font-family: var(--mono); letter-spacing: 0.08em; display: block; margin-bottom: 3px; text-transform: uppercase; }
+.rice-field input { width: 100%; background: var(--surface); border: 1px solid var(--border2); border-radius: 6px; padding: 5px 8px; font-family: var(--sans); font-size: 12.5px; color: var(--ink); outline: none; transition: border-color 0.15s; }
+.rice-field input:focus { border-color: var(--accent-mid); }
+
+/* Expand toggle */
+.expand-toggle { font-size: 11.5px; color: var(--ink3); background: none; border: none; cursor: pointer; padding: 0; font-family: var(--sans); display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.expand-toggle:hover { color: var(--ink2); }
+
+/* API key banner */
+.api-banner {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 10px 32px; display: flex; align-items: center; gap: 10px;
+  flex-wrap: wrap;
+}
+.api-banner label { font-size: 12px; color: var(--ink3); font-family: var(--mono); white-space: nowrap; letter-spacing: 0.04em; }
+.api-key-wrap { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 200px; max-width: 420px; }
+.api-key-input {
+  flex: 1; padding: 6px 10px; border-radius: 7px;
+  border: 1px solid var(--border2); background: var(--surface2);
+  color: var(--ink); font-family: var(--mono); font-size: 12px; outline: none;
+  transition: border-color 0.15s;
+}
+.api-key-input:focus { border-color: var(--accent-mid); }
+.api-key-input.saved { border-color: var(--accent-mid); background: var(--accent-bg); }
+.btn-save-key {
+  padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border2);
+  background: var(--surface2); color: var(--ink2); font-size: 12px;
+  font-family: var(--sans); font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: all 0.15s;
+}
+.btn-save-key:hover { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-mid); }
+.key-status { font-size: 11px; font-family: var(--mono); white-space: nowrap; }
+.key-status.ok { color: var(--accent); }
+.key-status.empty { color: var(--ink3); }
+.api-help { font-size: 11px; color: var(--ink3); }
+.api-help a { color: var(--accent); text-decoration: none; }
+.api-help a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 16 16"><polyline points="2,10 6,6 9,9 14,4"/><polyline points="10,4 14,4 14,8"/></svg>
+    </div>
+    AI Backlog Prioritizer
+  </div>
+  <div class="header-right">
+    <div class="ai-badge"><span class="dot"></span>Claude AI</div>
+    <button class="btn-icon" id="exportBtn" title="Export CSV">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11v2a1 1 0 001 1h10a1 1 0 001-1v-2M8 2v8M5 7l3 3 3-3"/></svg>
+    </button>
+    <button class="btn-icon" id="resetBtn" title="Reset all">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8a6 6 0 106-6H5"/><polyline points="2,4 2,8 6,8"/></svg>
+    </button>
+  </div>
+</header>
+
+<!-- API KEY BANNER -->
+<div class="api-banner" id="apiBanner">
+  <label>API KEY</label>
+  <div class="api-key-wrap">
+    <input type="password" class="api-key-input" id="apiKeyInput" placeholder="sk-ant-api03-…" autocomplete="off" spellcheck="false" />
+    <button class="btn-save-key" id="saveKeyBtn">Save</button>
+  </div>
+  <span class="key-status empty" id="keyStatus">No key saved</span>
+  <span class="api-help">Get a free key at <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a></span>
+</div>
+
+<div class="main">
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+
+    <!-- Context -->
+    <div class="panel">
+      <div class="panel-title">Sprint Context</div>
+      <div class="field">
+        <label>Product / feature area</label>
+        <input type="text" id="product" placeholder="e.g. Mobile checkout, Admin portal" />
+      </div>
+      <div class="field">
+        <label>Target users</label>
+        <input type="text" id="users" placeholder="e.g. B2B enterprise customers" />
+      </div>
+      <div class="field">
+        <label>Sprint goal or objective</label>
+        <textarea id="goal" placeholder="What does this sprint need to achieve?"></textarea>
+      </div>
+    </div>
+
+    <!-- Framework -->
+    <div class="panel">
+      <div class="panel-title">Scoring Framework</div>
+      <div class="framework-tabs" id="frameworkTabs">
+        <button class="framework-tab active" data-fw="moscow">MoSCoW<span class="tab-label">Priority</span></button>
+        <button class="framework-tab" data-fw="rice">RICE<span class="tab-label">Score</span></button>
+        <button class="framework-tab" data-fw="both">Both<span class="tab-label">Recommended</span></button>
+      </div>
+    </div>
+
+    <!-- Items -->
+    <div class="panel" style="flex:1">
+      <div class="panel-title">Backlog Items — <span id="itemCount">0</span></div>
+
+      <div class="items-list" id="itemsList"></div>
+
+      <!-- Add form -->
+      <div class="add-form" id="addForm">
+        <input type="text" id="newTitle" placeholder="Item title — what needs to be built?" maxlength="80" />
+        <textarea id="newDesc" placeholder="Brief context: why it matters, who needs it..."></textarea>
+        <div class="add-form-footer">
+          <span class="char-hint" id="charHint">0/80</span>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-ghost btn-sm" id="cancelAdd">Cancel</button>
+            <button class="btn btn-accent btn-sm" id="confirmAdd">Add item</button>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn-add" id="addItemBtn">+ Add backlog item</button>
+    </div>
+
+    <!-- Sticky CTA -->
+    <div class="prioritize-wrap">
+      <button class="btn-prioritize" id="prioritizeBtn" disabled>
+        <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="7"/><polyline points="9,6 9,9 11,11"/></svg>
+        Prioritize with AI
+      </button>
+    </div>
+
+  </div>
+
+  <!-- RESULTS -->
+  <div class="results" id="resultsPanel">
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/><circle cx="15" cy="15" r="1" fill="currentColor"/></svg>
+      </div>
+      <h3>Add items to get started</h3>
+      <p>Add at least 2 backlog items on the left, then hit Prioritize — Claude will score, rank, and reason through your entire backlog.</p>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<script>
+const state = {
+  items: [],
+  framework: 'moscow',
+  results: null,
+  loading: false
+};
+
+// Sample items to help users start
+const SAMPLE_ITEMS = [
+  { title: 'User auth with SSO', desc: 'Enterprise customers require SAML SSO. Blocking 3 deals.' },
+  { title: 'Bulk CSV import', desc: 'Power users want to import 1000+ records. Currently done manually.' },
+  { title: 'Email notification digest', desc: 'Users get too many emails — want a daily summary option.' },
+  { title: 'Dark mode', desc: 'Frequently requested by users on Slack community.' },
+  { title: 'Mobile app (iOS)', desc: 'Field team needs mobile access to submit reports on-the-go.' }
+];
+
+function getId() { return 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2,7); }
+
+function render() {
+  const list = document.getElementById('itemsList');
+  const count = document.getElementById('itemCount');
+  const btn = document.getElementById('prioritizeBtn');
+
+  count.textContent = state.items.length;
+  btn.disabled = state.items.length < 2 || state.loading;
+
+  list.innerHTML = state.items.map((item, i) => `
+    <div class="item-card" data-id="${item.id}">
+      <span class="item-drag">⠿</span>
+      <div class="item-body">
+        <div class="item-title">${esc(item.title)}</div>
+        ${item.desc ? `<div class="item-desc">${esc(item.desc)}</div>` : ''}
+      </div>
+      <button class="item-delete" data-del="${item.id}" title="Remove">×</button>
+    </div>
+  `).join('');
+
+  list.querySelectorAll('[data-del]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      state.items = state.items.filter(x => x.id !== btn.dataset.del);
+      render();
+      if (state.items.length === 0) showEmpty();
+    });
+  });
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function showEmpty() {
+  document.getElementById('resultsPanel').innerHTML = `
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">
+        <svg viewBox="0 0 24 24" stroke="var(--ink3)" fill="none" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+      </div>
+      <h3>Add items to get started</h3>
+      <p>Add at least 2 backlog items on the left, then hit Prioritize — Claude will score, rank, and reason through your entire backlog.</p>
+    </div>`;
+}
+
+function showSkeleton(count) {
+  const skels = Array.from({length: count}, (_, i) => `
+    <div class="skeleton-card">
+      <div style="display:flex;justify-content:space-between;margin-bottom:10px">
+        <div style="display:flex;flex-direction:column;gap:6px;flex:1">
+          <div class="skel" style="height:11px;width:80px;animation-delay:${i*0.1}s"></div>
+          <div class="skel" style="height:18px;width:65%;animation-delay:${i*0.1+0.05}s"></div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <div class="skel" style="height:24px;width:55px;border-radius:6px;animation-delay:${i*0.1}s"></div>
+          <div class="skel" style="height:24px;width:70px;border-radius:6px;animation-delay:${i*0.1+0.07}s"></div>
+        </div>
+      </div>
+      <div class="skel" style="height:13px;width:100%;margin-bottom:5px;animation-delay:${i*0.15}s"></div>
+      <div class="skel" style="height:13px;width:80%;animation-delay:${i*0.15+0.05}s"></div>
+    </div>`).join('');
+
+  document.getElementById('resultsPanel').innerHTML = `
+    <div style="margin-bottom:16px">
+      <div class="skel" style="height:14px;width:180px;border-radius:4px"></div>
+    </div>
+    <div class="skeleton-cards">${skels}</div>`;
+}
+
+function showResults(data) {
+  const panel = document.getElementById('resultsPanel');
+  const items = data.items || [];
+  const fw = state.framework;
+
+  const counts = { must:0, should:0, could:0, wont:0 };
+  items.forEach(it => { const k = (it.moscow||'wont').toLowerCase().replace(/ /g,''); if(counts[k]!==undefined) counts[k]++; });
+
+  const summaryHtml = fw !== 'rice' ? `
+    <div class="summary-bar">
+      <div class="summary-chip chip-must"><span class="s-label">Must</span><span class="s-count">${counts.must}</span></div>
+      <div class="summary-chip chip-should"><span class="s-label">Should</span><span class="s-count">${counts.should}</span></div>
+      <div class="summary-chip chip-could"><span class="s-label">Could</span><span class="s-count">${counts.could}</span></div>
+      <div class="summary-chip chip-wont"><span class="s-label">Won't</span><span class="s-count">${counts.wont}</span></div>
+    </div>` : '';
+
+  const cardsHtml = items.map((it, i) => {
+    const moscow = (it.moscow||'could').toLowerCase().replace(/ /g,'');
+    const moscowLabel = it.moscow || 'Could';
+
+    const moscowBadge = fw !== 'rice' ? `<span class="badge badge-${moscow}">${moscowLabel}</span>` : '';
+    const riceBadge = (fw === 'rice' || fw === 'both') && it.rice_score != null
+      ? `<span class="badge badge-rice">RICE ${Math.round(it.rice_score)}</span>` : '';
+
+    const riceDetails = (fw === 'rice' || fw === 'both') && it.rice_breakdown ? `
+      <div class="result-meta" style="margin-top:8px">
+        <div class="meta-item">Reach <strong>${it.rice_breakdown.reach||'?'}</strong></div>
+        <div class="meta-item">Impact <strong>${it.rice_breakdown.impact||'?'}</strong></div>
+        <div class="meta-item">Confidence <strong>${it.rice_breakdown.confidence||'?'}%</strong></div>
+        <div class="meta-item">Effort <strong>${it.rice_breakdown.effort||'?'} pt</strong></div>
+      </div>` : '';
+
+    const riskHtml = it.risk ? `<div class="result-risk">${esc(it.risk)}</div>` : '';
+
+    return `
+      <div class="result-card ${moscow}" style="animation-delay:${i*0.07}s">
+        <div class="result-top">
+          <div class="result-left">
+            <div class="result-rank">#${i+1} — ${it.sprint_label || 'Backlog'}</div>
+            <div class="result-title">${esc(it.title)}</div>
+          </div>
+          <div class="result-badges">${moscowBadge}${riceBadge}</div>
+        </div>
+        <p class="result-reasoning">${esc(it.reasoning)}</p>
+        ${riceDetails}
+        ${riskHtml}
+      </div>`;
+  }).join('');
+
+  panel.innerHTML = `
+    <div class="results-header">
+      <div class="results-title">
+        Prioritized Backlog
+        <span class="results-count">${items.length} items</span>
+      </div>
+      <div class="results-actions">
+        <button class="btn btn-ghost btn-sm" id="copyBtn">Copy summary</button>
+      </div>
+    </div>
+    ${summaryHtml}
+    <div class="result-cards">${cardsHtml}</div>
+    <div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--border)">
+      <p style="font-size:12px;color:var(--ink3);font-family:var(--mono);letter-spacing:0.04em">AI reasoning via Claude · Not a substitute for stakeholder alignment</p>
+    </div>`;
+
+  document.getElementById('copyBtn')?.addEventListener('click', copySummary);
+}
+
+function showError(msg) {
+  const panel = document.getElementById('resultsPanel');
+  panel.innerHTML = `
+    <div class="error-box">${esc(msg)}</div>
+    <div class="empty-state">
+      <div class="empty-icon">
+        <svg viewBox="0 0 24 24" stroke="var(--ink3)" fill="none" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      </div>
+      <h3>Something went wrong</h3>
+      <p>Check your items and try again. Make sure items have clear titles.</p>
+    </div>`;
+}
+
+async function prioritize() {
+  if (state.loading || state.items.length < 2) return;
+
+  state.loading = true;
+  const btn = document.getElementById('prioritizeBtn');
+  btn.disabled = true;
+  btn.innerHTML = `<div class="spinner"></div> Analyzing with AI…`;
+
+  showSkeleton(state.items.length);
+
+  const product = document.getElementById('product').value.trim();
+  const users = document.getElementById('users').value.trim();
+  const goal = document.getElementById('goal').value.trim();
+  const fw = state.framework;
+
+  const itemsText = state.items.map((it, i) =>
+    `${i+1}. "${it.title}"${it.desc ? `: ${it.desc}` : ''}`
+  ).join('\n');
+
+  const moscowInstr = fw !== 'rice' ? `
+- Assign a MoSCoW label (Must Have / Should Have / Could Have / Won't Have this sprint)` : '';
+
+  const riceInstr = fw !== 'moscow' ? `
+- Estimate RICE score: Reach (users/sprint), Impact (0.25/0.5/1/2/3), Confidence (%, 10-100), Effort (person-weeks 0.5-13)
+- Compute rice_score = (Reach × Impact × Confidence/100) / Effort (round to 1 decimal)` : '';
+
+  const systemPrompt = `You are an expert Product Manager/Business Analyst specializing in agile backlog prioritization.
+Analyze the provided backlog items and return a JSON response with your prioritization.
+
+REQUIRED JSON structure — respond with ONLY raw JSON, no markdown fences:
+{
+  "items": [
+    {
+      "id": "original item id or number",
+      "title": "exact item title from input",
+      "moscow": "Must Have|Should Have|Could Have|Won't Have",
+      "rice_score": 12.5,
+      "rice_breakdown": { "reach": 500, "impact": 1, "confidence": 80, "effort": 3 },
+      "sprint_label": "Sprint 1|Sprint 2|Backlog|Deprioritize",
+      "reasoning": "2-3 sentence explanation of why this was prioritized this way, referencing the sprint goal and users",
+      "risk": "One key risk or dependency to flag (or null if none)"
+    }
+  ]
+}
+
+Rules:
+- Sort items by priority (highest first)
+- Be specific in reasoning — reference the product context, sprint goal, and user impact
+- Be honest: not everything is a Must Have
+- sprint_label should reflect urgency: Sprint 1 > Sprint 2 > Backlog > Deprioritize`;
+
+  const userMsg = `Product/area: ${product || 'Not specified'}
+Target users: ${users || 'Not specified'}
+Sprint goal: ${goal || 'Not specified'}
+Framework: ${fw === 'both' ? 'MoSCoW + RICE' : fw.toUpperCase()}
+
+Backlog items to prioritize:
+${itemsText}
+
+Return ONLY the JSON. No preamble, no markdown.`;
+
+  try {
+    const apiKey = localStorage.getItem('anthropic_key') || '';
+    const headers = { 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01' };
+    if (apiKey) {
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-dangerous-direct-browser-access'] = 'true';
+    }
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userMsg }]
+      })
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error?.message || `API error ${res.status}`);
+    }
+
+    const data = await res.json();
+    const raw = data.content?.find(b => b.type === 'text')?.text || '';
+    const clean = raw.replace(/```json\s*/g,'').replace(/```/g,'').trim();
+    const parsed = JSON.parse(clean);
+
+    state.results = parsed;
+    showResults(parsed);
+
+  } catch (e) {
+    showError('Could not prioritize: ' + e.message);
+  } finally {
+    state.loading = false;
+    btn.disabled = state.items.length < 2;
+    btn.innerHTML = `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="7"/><polyline points="9,6 9,9 11,11"/></svg> Re-prioritize`;
+  }
+}
+
+function copySummary() {
+  if (!state.results) return;
+  const lines = (state.results.items||[]).map((it,i) =>
+    `#${i+1} [${it.moscow||''}${it.rice_score ? ` | RICE ${Math.round(it.rice_score)}` : ''}] ${it.title} — ${it.reasoning}`
+  );
+  navigator.clipboard.writeText(lines.join('\n\n')).then(() => {
+    const btn = document.getElementById('copyBtn');
+    if (btn) { btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy summary', 1800); }
+  });
+}
+
+function exportCSV() {
+  if (!state.results) return;
+  const items = state.results.items || [];
+  const headers = ['Rank','Title','MoSCoW','RICE Score','Sprint','Reasoning','Risk'];
+  const rows = items.map((it,i) => [
+    i+1, `"${(it.title||'').replace(/"/g,'""')}"`,
+    it.moscow||'', it.rice_score!=null ? Math.round(it.rice_score) : '',
+    it.sprint_label||'', `"${(it.reasoning||'').replace(/"/g,'""')}"`,
+    `"${(it.risk||'').replace(/"/g,'""')}"`
+  ]);
+  const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'backlog-priorities.csv'; a.click();
+}
+
+// Framework tabs
+document.getElementById('frameworkTabs').addEventListener('click', e => {
+  const tab = e.target.closest('[data-fw]');
+  if (!tab) return;
+  state.framework = tab.dataset.fw;
+  document.querySelectorAll('.framework-tab').forEach(t => t.classList.toggle('active', t === tab));
+});
+
+// Add item
+const addItemBtn = document.getElementById('addItemBtn');
+const addForm = document.getElementById('addForm');
+const newTitle = document.getElementById('newTitle');
+const newDesc = document.getElementById('newDesc');
+const charHint = document.getElementById('charHint');
+
+addForm.style.display = 'none';
+
+addItemBtn.addEventListener('click', () => {
+  addForm.style.display = 'block';
+  addItemBtn.style.display = 'none';
+  newTitle.focus();
+});
+
+document.getElementById('cancelAdd').addEventListener('click', () => {
+  addForm.style.display = 'none';
+  addItemBtn.style.display = 'block';
+  newTitle.value = ''; newDesc.value = '';
+});
+
+newTitle.addEventListener('input', () => {
+  charHint.textContent = `${newTitle.value.length}/80`;
+});
+
+function addItem() {
+  const title = newTitle.value.trim();
+  if (!title) { newTitle.focus(); return; }
+  state.items.push({ id: getId(), title, desc: newDesc.value.trim() });
+  newTitle.value = ''; newDesc.value = '';
+  charHint.textContent = '0/80';
+  render();
+  newTitle.focus();
+  if (state.items.length === 1) showEmpty();
+}
+
+document.getElementById('confirmAdd').addEventListener('click', addItem);
+newTitle.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } });
+
+document.getElementById('prioritizeBtn').addEventListener('click', prioritize);
+document.getElementById('exportBtn').addEventListener('click', exportCSV);
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if (confirm('Reset everything?')) {
+    state.items = []; state.results = null;
+    render(); showEmpty();
+    document.getElementById('product').value = '';
+    document.getElementById('users').value = '';
+    document.getElementById('goal').value = '';
+  }
+});
+
+// Load sample items on first visit
+function loadSamples() {
+  SAMPLE_ITEMS.forEach(s => state.items.push({ id: getId(), title: s.title, desc: s.desc }));
+  document.getElementById('product').value = 'B2B SaaS CRM platform';
+  document.getElementById('users').value = 'Enterprise sales teams';
+  document.getElementById('goal').value = 'Unblock enterprise deals and reduce manual data entry';
+  render();
+}
+
+// API Key management
+function updateKeyStatus() {
+  const saved = localStorage.getItem('anthropic_key') || '';
+  const input = document.getElementById('apiKeyInput');
+  const status = document.getElementById('keyStatus');
+  if (saved) {
+    input.value = saved;
+    input.classList.add('saved');
+    status.textContent = '✓ Key saved';
+    status.className = 'key-status ok';
+  } else {
+    input.classList.remove('saved');
+    status.textContent = 'No key saved';
+    status.className = 'key-status empty';
+  }
+}
+
+document.getElementById('saveKeyBtn').addEventListener('click', () => {
+  const val = document.getElementById('apiKeyInput').value.trim();
+  if (!val) { localStorage.removeItem('anthropic_key'); }
+  else { localStorage.setItem('anthropic_key', val); }
+  updateKeyStatus();
+  const btn = document.getElementById('saveKeyBtn');
+  btn.textContent = val ? 'Saved ✓' : 'Cleared';
+  setTimeout(() => btn.textContent = 'Save', 1500);
+});
+
+document.getElementById('apiKeyInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('saveKeyBtn').click();
+});
+
+updateKeyStatus();
+
+// Initialize
+loadSamples();
+</script>
+</body>
+</html>
